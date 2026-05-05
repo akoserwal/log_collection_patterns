@@ -1,0 +1,60 @@
+# ============================================================
+# Docker Compose — Run all log collection agents locally
+# ============================================================
+#
+# Start:  docker compose up -d
+# Stop:   docker compose down
+# Logs:   docker compose logs -f fluent-bit
+#
+# This spins up the agent infrastructure. The FastAPI app runs
+# on your host (uvicorn app:app --port 8000).
+
+services:
+  # ─── Fluent Bit (Pattern 5) ────────────────────────────────
+  # Lightweight log shipper — receives forwarded logs on :24224
+  # and tails log files mounted from the host
+  fluent-bit:
+    image: fluent/fluent-bit:latest
+    ports:
+      - "24224:24224"   # Forward protocol (TCP)
+      - "2020:2020"     # Metrics: curl localhost:2020/api/v1/metrics
+    volumes:
+      - ./config/fluent-bit.conf:/fluent-bit/etc/fluent-bit.conf
+      - ./logs:/logs:ro  # Mount log files for tailing
+    restart: unless-stopped
+
+  # ─── OpenTelemetry Collector (Pattern 3) ────────────────────
+  # Receives OTLP from the app and exports to backends
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:latest
+    ports:
+      - "4317:4317"     # OTLP gRPC
+      - "4318:4318"     # OTLP HTTP
+      - "8888:8888"     # Collector metrics
+    volumes:
+      - ./config/otel-collector.yaml:/etc/otelcol-contrib/config.yaml
+    restart: unless-stopped
+
+  # ─── Elasticsearch (optional backend) ──────────────────────
+  # Uncomment to have a real backend for Fluent Bit / OTel to ship to
+  # elasticsearch:
+  #   image: docker.elastic.co/elasticsearch/elasticsearch:8.13.0
+  #   environment:
+  #     - discovery.type=single-node
+  #     - xpack.security.enabled=false
+  #     - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
+  #   ports:
+  #     - "9200:9200"
+  #   volumes:
+  #     - es_data:/usr/share/elasticsearch/data
+
+  # ─── Grafana (optional dashboard) ──────────────────────────
+  # grafana:
+  #   image: grafana/grafana:latest
+  #   ports:
+  #     - "3000:3000"
+  #   environment:
+  #     - GF_AUTH_ANONYMOUS_ENABLED=true
+
+# volumes:
+#   es_data:

@@ -1,0 +1,85 @@
+# ============================================================
+# OpenTelemetry Collector Configuration
+# ============================================================
+#
+# The OTel Collector receives, processes, and exports telemetry data.
+# It's the hub between your app (SDK) and your backends.
+#
+# PIPELINE:
+#   Receivers → Processors → Exporters
+#
+# Run with:
+#   docker run -p 4317:4317 -p 4318:4318 -p 8888:8888 \
+#     -v $(pwd)/otel-collector.yaml:/etc/otelcol/config.yaml \
+#     otel/opentelemetry-collector-contrib:latest
+
+# ─── RECEIVERS ────────────────────────────────────────────────
+# Accept telemetry from apps
+receivers:
+  # OTLP over gRPC (port 4317) — used by our Pattern 3
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+# ─── PROCESSORS ──────────────────────────────────────────────
+# Transform telemetry in-flight
+processors:
+  # Batch logs/traces before exporting (reduces API calls)
+  batch:
+    send_batch_size: 1000        # Send when 1000 records accumulate
+    timeout: 5s                  # Or every 5 seconds, whichever comes first
+
+  # Add resource attributes
+  resource:
+    attributes:
+      - key: deployment.environment
+        value: development
+        action: upsert
+
+  # Memory limiter — prevent OOM if backends are slow
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 512               # Hard limit
+    spike_limit_mib: 128         # Spike buffer
+
+# ─── EXPORTERS ────────────────────────────────────────────────
+# Send telemetry to backends
+exporters:
+  # Console (for demo)
+  debug:
+    verbosity: detailed
+
+  # Elasticsearch (for logs)
+  # Uncomment when ES is running
+  # elasticsearch:
+  #   endpoints: ["http://localhost:9200"]
+  #   logs_index: otel-logs
+  #   traces_index: otel-traces
+
+  # Jaeger (for traces)
+  # otlphttp/jaeger:
+  #   endpoint: http://localhost:16686
+
+# ─── SERVICE ─────────────────────────────────────────────────
+# Wire receivers → processors → exporters into pipelines
+service:
+  pipelines:
+    # Log pipeline
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, batch, resource]
+      exporters: [debug]
+
+    # Trace pipeline
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch, resource]
+      exporters: [debug]
+
+  # Collector's own metrics
+  telemetry:
+    metrics:
+      address: 0.0.0.0:8888
